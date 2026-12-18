@@ -179,11 +179,19 @@ class ForegroundIslandTest {
             assertTrue(store.save("""{"version":1,"generatedAt":$completedAt,"tasks":[{"sessionId":"foreground-island-qa","title":"Foreground island QA","state":"completed","turn":1,"startedAt":1,"updatedAt":$completedAt}]}"""))
             awaitDecoratedService("completed task begins unread", "▶0   ✓1")
             assertTrue(TaskCompletionReadStore(context).markRead(requireNotNull(store.load()).tasks))
-            awaitDecoratedService("read receipt alone repaints the service island", "▶0   ✓0")
+            val readRecord = awaitDecoratedService("read receipt alone repaints the service island", "▶0   ✓0")
             assertNoStandaloneIsland()
 
             store.clear()
-            val idle = awaitDecoratedService("idle service remains a resident zero-count island", "▶0   ✓0")
+            // The read record already shows ▶0 ✓0, so require a genuinely new record and
+            // an expanded body that no longer lists the cleared task.
+            val idle = awaitRecord("idle service remains a resident zero-count island") {
+                it.id == 7100 && it.tag == null && it.postTime > readRecord.postTime &&
+                    it.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0 &&
+                    it.notification.extras.getCharSequence("android.shortCriticalText")?.toString() == "▶0   ✓0"
+            }
+            assertFalse("cleared task is gone from the expanded body",
+                idle.notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains("Foreground island QA"))
             assertTrue(idle.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0)
             assertTrue(idle.notification.hasPromotableCharacteristics())
             assertEquals(resources.getString(R.string.live_update_counts, 0, 0) + " · " +

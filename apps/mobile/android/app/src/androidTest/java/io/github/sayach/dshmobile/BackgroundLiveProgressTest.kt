@@ -211,12 +211,16 @@ class BackgroundLiveProgressTest {
             val pollCount = live.snapshotRequestCount.get()
             val fallbackStarted = SystemClock.elapsedRealtime()
             live.setSnapshotForPolling(snapshot("completed", taskCount = 2))
-            // Keep SSE silent: a real 60s timer, not a test-injected fast clock, must fetch this.
-            await("60-second background-session fallback fetches settled counts without a stream event", timeoutMs = 70_000L) {
+            // Keep SSE silent: the real session timer, not a test-injected fast clock, must fetch this.
+            await("session fallback fetches settled counts without a stream event", timeoutMs = 70_000L) {
                 live.snapshotRequestCount.get() > pollCount &&
                 TaskProgressWidgetModel.summary(store.load()).completed == 2 && standaloneHasCounts(0, 2)
             }
-            android.util.Log.i("DshMobileCadence", "background silent-stream fallback observed after ${SystemClock.elapsedRealtime() - fallbackStarted}ms")
+            val fallbackElapsed = SystemClock.elapsedRealtime() - fallbackStarted
+            // The documented active-session cadence is 15s; a 70s window alone would also
+            // accept a regression back to 60s. Allow scheduling jitter, not a 4x interval.
+            assertTrue("fallback must follow the 15s session cadence, observed ${fallbackElapsed}ms", fallbackElapsed < 35_000L)
+            android.util.Log.i("DshMobileCadence", "background silent-stream fallback observed after ${fallbackElapsed}ms")
             requireNotNull(scenario).close()
             scenario = null
             await("actually closing the final Activity ends the stream and island") {
