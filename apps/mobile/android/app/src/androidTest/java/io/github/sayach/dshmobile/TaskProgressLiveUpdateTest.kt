@@ -348,6 +348,7 @@ class TaskProgressLiveUpdateTest {
             snapshot.set(cache, constructor.newInstance(SystemClock.elapsedRealtime() - if (expired) 60_000L else 0L, allowed))
         }
         val previous = snapshot.get(cache)
+        var bodyFailure: Throwable? = null
         try {
             // These are controlled cache fixtures, independent of the device's Xiaomi provider.
             waitResolved()
@@ -409,13 +410,23 @@ class TaskProgressLiveUpdateTest {
                 decision(false)
             }
             waitResolved()
+        } catch (failure: Throwable) {
+            bodyFailure = failure
+            throw failure
         } finally {
             // Restore the cache even when the wait itself fails, so one test cannot
-            // leak its fixture into the next.
+            // leak its fixture into the next. A cleanup timeout must not replace the
+            // body's assertion failure.
+            var cleanupFailure: Throwable? = null
             try {
                 waitResolved()
+            } catch (failure: Throwable) {
+                cleanupFailure = failure
             } finally {
                 snapshot.set(cache, previous)
+            }
+            if (cleanupFailure != null) {
+                if (bodyFailure != null) bodyFailure.addSuppressed(cleanupFailure) else throw cleanupFailure
             }
         }
     }
