@@ -51,10 +51,13 @@ class WidgetInflationTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val store = TaskProgressWidgetStore(context)
-        // The renderer reads the shared store, so keep the device's own snapshot
-        // intact: back the whole preference file up and restore it afterwards.
-        val preferences = context.getSharedPreferences("dsh_mobile_task_progress_widget", Context.MODE_PRIVATE)
-        val previous: Map<String, Any?> = preferences.all
+        // The renderer reads the shared store and records its observation in the island
+        // preferences, so keep the device's own state intact: back both files up and
+        // restore them afterwards.
+        val stores = listOf("dsh_mobile_task_progress_widget", "dsh_mobile_island")
+        val previous: Map<String, Map<String, Any?>> = stores.associateWith {
+            context.getSharedPreferences(it, Context.MODE_PRIVATE).all
+        }
         try {
             // A fresh generatedAt wins the store's rewind check on an already used device.
             assertTrue("fixture snapshot is accepted", store.save(snapshot(System.currentTimeMillis())))
@@ -71,16 +74,20 @@ class WidgetInflationTest {
             }
             failure?.let { throw AssertionError("widget inflation failed", it) }
         } finally {
-            val restore = preferences.edit().clear()
-            previous.forEach { (key, value) ->
-                when (value) {
-                    is String -> restore.putString(key, value)
-                    is Long -> restore.putLong(key, value)
-                    is Boolean -> restore.putBoolean(key, value)
-                    is Int -> restore.putInt(key, value)
+            previous.forEach { (name, values) ->
+                val restore = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
+                values.forEach { (key, value) ->
+                    when (value) {
+                        is String -> restore.putString(key, value)
+                        is Long -> restore.putLong(key, value)
+                        is Boolean -> restore.putBoolean(key, value)
+                        is Int -> restore.putInt(key, value)
+                        is Float -> restore.putFloat(key, value)
+                        is Set<*> -> restore.putStringSet(key, value.filterIsInstance<String>().toSet())
+                    }
                 }
+                restore.commit()
             }
-            restore.commit()
         }
     }
 }
